@@ -1,10 +1,13 @@
 package app.agentlive.ui.screens
 
-import android.app.DownloadManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
+import android.provider.MediaStore
+import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -33,7 +36,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -117,8 +119,14 @@ import app.agentlive.ui.theme.AgentAmber
 import app.agentlive.ui.theme.AgentCoral
 import app.agentlive.ui.theme.AgentMint
 import app.agentlive.ui.theme.AgentViolet
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.util.concurrent.TimeUnit
 
 @Composable
 fun ChatScreen(
@@ -132,6 +140,7 @@ fun ChatScreen(
     var menuOpen by rememberSaveable { mutableStateOf(false) }
     var downloadingId by remember { mutableStateOf<String?>(null) }
     var selectedFile by remember { mutableStateOf<ChatPart?>(null) }
+    var downloadStatus by remember { mutableStateOf<String?>(null) }
     var showFiles by rememberSaveable { mutableStateOf(false) }
     var input by rememberSaveable(conversation.id) { mutableStateOf("") }
     val picker = rememberLauncherForActivityResult(
@@ -167,7 +176,19 @@ fun ChatScreen(
             }
             when (result) {
                 is app.agentlive.data.SendResult.Success -> {
-                    downloadFile(context, result.value, fileName)
+                    downloadStatus = fileName
+                    val saved = withContext(Dispatchers.IO) {
+                        saveDownloadedFile(context, result.value, fileName)
+                    }
+                    downloadStatus = null
+                    saved.fold(
+                        onSuccess = {
+                            Toast.makeText(context, "تم حفظ $fileName في التنزيلات/AgentLive", Toast.LENGTH_LONG).show()
+                        },
+                        onFailure = {
+                            Toast.makeText(context, "تعذر التنزيل: ${it.message}", Toast.LENGTH_LONG).show()
+                        }
+                    )
                 }
                 is app.agentlive.data.SendResult.Failure -> {
                     Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
@@ -289,6 +310,21 @@ fun ChatScreen(
                 openFileInBrowser(part.artifactId)
             },
             onDismiss = { selectedFile = null }
+        )
+    }
+
+    downloadStatus?.let { fileName ->
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("جارٍ تنزيل الملف") },
+            text = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.size(12.dp))
+                    Text(fileName, style = MaterialTheme.typography.bodyMedium)
+                }
+            },
+            confirmButton = {}
         )
     }
 
@@ -470,8 +506,7 @@ private fun ConversationBody(
         val lastIndex = if (messages.isEmpty()) 0
         else messages.lastIndex + if (showWorking) 1 else 0
         runCatching {
-            listState.scrollToItem(lastIndex)
-            listState.scrollBy(1_000_000f)
+            listState.scrollToItem(lastIndex, scrollOffset = 1_000_000)
         }
     }
 
@@ -1413,21 +1448,56 @@ private fun RemoteFilesDialog(
     )
 }
 
-private fun downloadFile(context: Context, url: String, fileName: String) {
-    runCatching {
-        val safeName = fileName.replace(Regex("[^\\p{L}\\p{N}._-]"), "_").ifBlank { "agent-file" }
-        val request = DownloadManager.Request(Uri.parse(url))
-            .setTitle(fileName)
-            .setDescription("تنزيل من Agent Live")
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, safeName)
-            .setAllowedOverMetered(true)
-            .setAllowedOverRoaming(true)
-        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-        manager.enqueue(request)
-        Toast.makeText(context, "بدأ تنزيل $fileName", Toast.LENGTH_SHORT).show()
-    }.onFailure {
-        openInBrowser(context, url)
+private val downloadClient = OkHttpClient.Builder()
+    .connectTimeout(20, TimeUnit.SECONDS)
+    .readTimeout(90, TimeUnit.SECONDS)
+    .callTimeout(150, TimeUnit.SECONDS)
+    .build()
+
+private fun saveDownloadedFile(context: Context, url: String, fileName: String): Result<Uri> = runCatching {
+    val safeName = fileName.replace(Regex("[^\\p{L}\\p{N}._-]"), "_").ifBlank { "agent-file" }
+    val extension = safeName.substringAfterLast('.', "").lowercase()
+    val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
+        ?: "application/octet-stream"
+    val request = Request.Builder().url(url).get().build()
+    downloadClient.newCall(request).execute().use { response ->
+        if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}")
+        val body = response.body ?: throw IllegalStateException("استجابة فارغة من الخادم")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/AgentLive")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val resolver = context.contentResolver
+            val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("تعذر إنشاء ملف التنزيل")
+            try {
+                resolver.openOutputStream(uri)?.use { output -> body.byteStream().copyTo(output) }
+                    ?: throw IllegalStateException("تعذر فتح ملف التنزيل")
+                val ready = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+                resolver.update(uri, ready, null, null)
+                uri
+            } catch (error: Exception) {
+                runCatching { resolver.delete(uri, null, null) }
+                throw error
+            }
+        } else {
+            val baseDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                ?: context.filesDir
+            val targetDir = File(baseDir, "AgentLive").apply { mkdirs() }
+            var target = File(targetDir, safeName)
+            var index = 1
+            while (target.exists()) {
+                val stem = safeName.substringBeforeLast('.', safeName)
+                val suffix = safeName.substringAfterLast('.', "")
+                target = File(targetDir, stem + "-" + index + if (suffix.isBlank()) "" else ".$suffix")
+                index++
+            }
+            target.outputStream().use { output -> body.byteStream().copyTo(output) }
+            Uri.fromFile(target)
+        }
     }
 }
 
