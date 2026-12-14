@@ -28,6 +28,11 @@ class AgentApi(private val prefs: Preferences) {
         .retryOnConnectionFailure(true)
         .build()
 
+    private val jsonClient: OkHttpClient = client.newBuilder()
+        .readTimeout(75, TimeUnit.SECONDS)
+        .callTimeout(100, TimeUnit.SECONDS)
+        .build()
+
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
 
     private fun base(): String = prefs.baseUrl.trimEnd('/')
@@ -46,7 +51,7 @@ class AgentApi(private val prefs: Preferences) {
             .url(baseUrl.trimEnd('/') + "/accounts/health")
             .get()
             .build()
-        client.newCall(request).execute().use { response ->
+        jsonClient.newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 return SendResult.Failure("تعذر الاتصال بالخدمة (HTTP ${response.code})")
@@ -89,7 +94,7 @@ class AgentApi(private val prefs: Preferences) {
             .header("Content-Type", "application/json")
             .header("User-Agent", "AgentLive/1.0 Android")
             .build()
-        client.newCall(request).execute().use { response ->
+        jsonClient.newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()
             val json = runCatching { JSONObject(text) }.getOrNull()
             if (!response.isSuccessful || json == null || json.optBoolean("ok") != true) {
@@ -123,7 +128,7 @@ class AgentApi(private val prefs: Preferences) {
             .headers(authHeaders())
             .header("Content-Type", "application/json")
             .build()
-        client.newCall(request).execute().use { response ->
+        jsonClient.newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
                 return SendResult.Failure("فشل إنشاء محادثة (HTTP ${response.code}): ${text.take(160)}")
@@ -272,7 +277,7 @@ class AgentApi(private val prefs: Preferences) {
             .put(putBody)
             .header("Content-Type", attachment.mimeType)
             .build()
-        client.newCall(putRequest).execute().use { putResponse ->
+        jsonClient.newCall(putRequest).execute().use { putResponse ->
             if (!putResponse.isSuccessful) {
                 return SendResult.Failure("فشل رفع الملف إلى التخزين (HTTP ${putResponse.code})")
             }
@@ -306,7 +311,7 @@ class AgentApi(private val prefs: Preferences) {
             .headers(authHeaders())
             .header("Content-Type", "application/json")
             .build()
-        client.newCall(request).execute().use { response ->
+        jsonClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return null
             val json = runCatching { JSONObject(response.body?.string().orEmpty()) }.getOrNull()
                 ?: return null
@@ -328,7 +333,7 @@ class AgentApi(private val prefs: Preferences) {
             .headers(authHeaders())
             .header("Content-Type", "application/json")
             .build()
-        client.newCall(request).execute().use { response ->
+        jsonClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return SendResult.Failure("تعذر قراءة حالة المحادثة")
             val json = runCatching { JSONObject(response.body?.string().orEmpty()) }.getOrNull()
                 ?: return SendResult.Failure("استجابة غير صالحة")
@@ -393,7 +398,7 @@ class AgentApi(private val prefs: Preferences) {
             .headers(authHeaders())
             .header("Content-Type", "application/json")
             .build()
-        client.newCall(request).execute().use { response ->
+        jsonClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return null
             val json = runCatching { JSONObject(response.body?.string().orEmpty()) }.getOrNull()
                 ?: return null
@@ -418,7 +423,7 @@ class AgentApi(private val prefs: Preferences) {
             .headers(authHeaders())
             .header("Content-Type", "application/json")
             .build()
-        client.newCall(request).execute().use { response ->
+        jsonClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return SendResult.Failure("تعذر تحميل الرسائل")
             val json = runCatching { JSONObject(response.body?.string().orEmpty()) }.getOrNull()
                 ?: return SendResult.Failure("استجابة غير صالحة")
@@ -454,7 +459,7 @@ class AgentApi(private val prefs: Preferences) {
             .headers(authHeaders())
             .header("Content-Type", "application/json")
             .build()
-        client.newCall(request).execute().use { response ->
+        jsonClient.newCall(request).execute().use { response ->
             if (!response.isSuccessful) return SendResult.Failure("تعذر تحميل الملفات")
             val json = runCatching { JSONObject(response.body?.string().orEmpty()) }.getOrNull()
                 ?: return SendResult.Failure("استجابة غير صالحة")
@@ -499,7 +504,7 @@ class AgentApi(private val prefs: Preferences) {
             .headers(authHeaders())
             .header("Content-Type", "application/json")
             .build()
-        client.newCall(request).execute().use { response ->
+        jsonClient.newCall(request).execute().use { response ->
             val text = response.body?.string().orEmpty()
             val json = runCatching { JSONObject(text) }.getOrNull()
             if (!response.isSuccessful || json?.optBoolean("ok") == false) {
