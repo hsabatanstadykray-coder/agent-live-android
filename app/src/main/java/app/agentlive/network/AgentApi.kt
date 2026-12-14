@@ -33,6 +33,13 @@ class AgentApi(private val prefs: Preferences) {
         .callTimeout(100, TimeUnit.SECONDS)
         .build()
 
+    private val accountClient: OkHttpClient = client.newBuilder()
+        .connectTimeout(9, TimeUnit.SECONDS)
+        .readTimeout(18, TimeUnit.SECONDS)
+        .callTimeout(24, TimeUnit.SECONDS)
+        .retryOnConnectionFailure(false)
+        .build()
+
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
 
     private fun base(): String = prefs.baseUrl.trimEnd('/')
@@ -71,52 +78,69 @@ class AgentApi(private val prefs: Preferences) {
             return SendResult.Failure("كلمة المرور يجب أن تكون 6 أحرف على الأقل")
         }
         val restore = accountRequest(cleanBase, "/accounts/api/restore", password)
-        if (restore is SendResult.Success) return restore
+        when (restore) {
+            is AccountAttempt.Success -> return SendResult.Success(restore.session)
+            is AccountAttempt.Unreachable -> return SendResult.Failure(restore.message)
+            is AccountAttempt.Rejected -> Unit
+        }
         val signup = accountRequest(cleanBase, "/accounts/api/signup", password)
-        if (signup is SendResult.Success) return signup
-        val restoreError = (restore as? SendResult.Failure)?.message.orEmpty()
-        val signupError = (signup as? SendResult.Failure)?.message.orEmpty()
-        return SendResult.Failure(
-            if (signupError.isNotBlank()) signupError else restoreError.ifBlank { "فشل تسجيل الدخول" }
-        )
+        return when (signup) {
+            is AccountAttempt.Success -> SendResult.Success(signup.session)
+            is AccountAttempt.Unreachable -> SendResult.Failure(signup.message)
+            is AccountAttempt.Rejected -> SendResult.Failure(signup.message)
+        }
+    }
+
+    private sealed class AccountAttempt {
+        data class Success(val session: AccountSession) : AccountAttempt()
+        data class Rejected(val message: String) : AccountAttempt()
+        data class Unreachable(val message: String) : AccountAttempt()
     }
 
     private fun accountRequest(
         baseUrl: String,
         path: String,
         password: String
-    ): SendResult<AccountSession> = runCatching {
-        val body = JSONObject().put("password", password).toString().toRequestBody(jsonMedia)
-        val request = Request.Builder()
-            .url(baseUrl + path)
-            .post(body)
-            .header("Accept", "application/json")
-            .header("Content-Type", "application/json")
-            .header("User-Agent", "AgentLive/1.0 Android")
-            .build()
-        jsonClient.newCall(request).execute().use { response ->
-            val text = response.body?.string().orEmpty()
-            val json = runCatching { JSONObject(text) }.getOrNull()
-            if (!response.isSuccessful || json == null || json.optBoolean("ok") != true) {
-                val message = json?.optString("error").orEmpty().ifBlank {
-                    json?.optString("message").orEmpty()
-                }.ifBlank { "HTTP ${response.code}: ${text.take(180)}" }
-                return SendResult.Failure(message)
-            }
-            val account = json.optJSONObject("account")
-                ?: return SendResult.Failure("لم يُرجع الخادم بيانات الحساب")
-            SendResult.Success(
-                AccountSession(
-                    email = account.optString("email"),
-                    userId = account.optString("user").ifBlank { account.optString("sub_id") },
-                    jwt = account.optString("jwt"),
-                    sessionToken = account.optString("session_token"),
-                    password = password,
-                    baseUrl = baseUrl
+    ): AccountAttempt {
+        return try {
+            val body = JSONObject().put("password", password).toString().toRequestBody(jsonMedia)
+            val request = Request.Builder()
+                .url(baseUrl + path)
+                .post(body)
+                .header("Accept", "application/json")
+                .header("Content-Type", "application/json")
+                .header("User-Agent", "AgentLive/1.0 Android")
+                .build()
+            accountClient.newCall(request).execute().use { response ->
+                val text = response.body?.string().orEmpty()
+                val json = runCatching { JSONObject(text) }.getOrNull()
+                if (!response.isSuccessful || json == null || json.optBoolean("ok") != true) {
+                    val message = json?.optString("error").orEmpty().ifBlank {
+                        json?.optString("message").orEmpty()
+                    }.ifBlank { "HTTP ${response.code}: ${text.take(180)}" }
+                    return AccountAttempt.Rejected(message)
+                }
+                val account = json.optJSONObject("account")
+                    ?: return AccountAttempt.Rejected("لم يُرجع الخادم بيانات الحساب")
+                AccountAttempt.Success(
+                    AccountSession(
+                        email = account.optString("email"),
+                        userId = account.optString("user").ifBlank { account.optString("sub_id") },
+                        jwt = account.optString("jwt"),
+                        sessionToken = account.optString("session_token"),
+                        password = password,
+                        baseUrl = baseUrl
+                    )
                 )
+            }
+        } catch (e: Exception) {
+            AccountAttempt.Unreachable(
+                "تعذر الوصول إلى خادم الحساب $baseUrl.\n" +
+                    "الخادم غير متاح حاليًا أو اتصال الإنترنت ضعيف. " +
+                    "تحقق من الشبكة أو غيّر عنوان الخادم من الإعدادات المتقدمة، ثم أعد المحاولة."
             )
         }
-    }.getOrElse { SendResult.Failure(it.friendlyMessage()) }
+    }
 
     fun createConversation(title: String = ""): SendResult<String> = runCatching {
         val payload = JSONObject().apply {

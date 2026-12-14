@@ -286,7 +286,7 @@ fun SettingsScreen(
             }
 
             Spacer(Modifier.height(14.dp))
-            SettingsCard(title = "حول التطبيق", subtitle = "Agent Live 1.0.1") {
+            SettingsCard(title = "حول التطبيق", subtitle = "Agent Live 1.0.2") {
                 Row(verticalAlignment = Alignment.Top) {
                     Icon(
                         Icons.Outlined.Description,

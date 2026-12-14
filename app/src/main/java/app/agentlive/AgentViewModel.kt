@@ -70,6 +70,8 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         private set
     var errorText by mutableStateOf<String?>(null)
         private set
+    var loginError by mutableStateOf<String?>(null)
+        private set
     var noticeText by mutableStateOf<String?>(null)
         private set
 
@@ -83,6 +85,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearError() { errorText = null }
+    fun clearLoginError() { loginError = null }
     fun clearNotice() { noticeText = null }
 
     fun setTheme(mode: ThemeMode) {
@@ -109,11 +112,13 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         if (booting) return
         val cleanPassword = password.trim()
         if (cleanPassword.length < 6) {
-            errorText = "كلمة المرور يجب أن تكون 6 أحرف على الأقل"
+            loginError = "كلمة المرور يجب أن تكون 6 أحرف على الأقل"
+            errorText = loginError
             return
         }
         booting = true
         errorText = null
+        loginError = null
         statusText = if (quick) "جارٍ إنشاء حساب تلقائي..." else "جارٍ استعادة الحساب..."
         viewModelScope.launch {
             val result = withContext(Dispatchers.IO) {
@@ -124,10 +129,14 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                     val value = result.value
                     session = value
                     prefs.saveSession(value)
+                    loginError = null
                     statusText = ""
                     noticeText = "تم تجهيز الحساب بنجاح"
                 }
-                is SendResult.Failure -> errorText = result.message
+                is SendResult.Failure -> {
+                    loginError = result.message
+                    errorText = result.message
+                }
             }
             booting = false
         }
@@ -166,6 +175,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         pendingAttachments = emptyList()
         pendingClarification = null
         liveAssistantId = null
+        loginError = null
     }
 
     fun resetEverything() {
