@@ -1,0 +1,45 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <path
+        android:fillColor="#0B1220"
+        android:pathData="M26,12 L94,12 C101.7,12 108,18.3 108,26 L108,94 C108,101.7 101.7,108 94,108 L26,108 C18.3,108 12,101.7 12,94 L12,26 C12,18.3 18.3,12 26,12 Z" />
+    <path
+        android:fillColor="#111827"
+        android:strokeColor="#22D3A6"
+        android:strokeWidth="2.2"
+        android:pathData="M30,36 C30,32.7 32.7,30 36,30 L84,30 C87.3,30 90,32.7 90,36 L90,80 C90,83.3 87.3,86 84,86 L36,86 C32.7,86 30,83.3 30,80 Z" />
+    <path
+        android:fillColor="#1F2937"
+        android:pathData="M31,36 C31,33.2 33.2,31 36,31 L84,31 C86.8,31 89,33.2 89,36 L89,43 L31,43 Z" />
+    <path
+        android:fillColor="#FFB454"
+        android:pathData="M38,37 m-2.2,0 a2.2,2.2 0,1 1,4.4 0 a2.2,2.2 0,1 1,-4.4 0" />
+    <path
+        android:fillColor="#8B7CFF"
+        android:pathData="M46,37 m-2.2,0 a2.2,2.2 0,1 1,4.4 0 a2.2,2.2 0,1 1,-4.4 0" />
+    <path
+        android:fillColor="#22D3A6"
+        android:pathData="M54,37 m-2.2,0 a2.2,2.2 0,1 1,4.4 0 a2.2,2.2 0,1 1,-4.4 0" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#8B7CFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.6"
+        android:pathData="M41,55 L54,63 L41,71" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#22D3A6"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.6"
+        android:pathData="M59,71 L74,71" />
+    <path
+        android:fillColor="#FFB454"
+        android:pathData="M87,18 L90.2,25.1 L97,28 L90.2,30.9 L87,38 L83.8,30.9 L77,28 L83.8,25.1 Z" />
+    <path
+        android:fillColor="#8B7CFF"
+        android:pathData="M94,66 L95.8,69.9 L100,72 L95.8,74.1 L94,78 L92.2,74.1 L88,72 L92.2,69.9 Z" />
+</vector>

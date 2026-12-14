@@ -1,0 +1,73 @@
+name: Build Agent Live APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-35 build-tools;35.0.0'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Build signed release APK
+        run: gradle :app:assembleRelease --no-daemon --stacktrace
+
+      - name: Prepare artifact
+        run: |
+          mkdir -p release
+          cp app/build/outputs/apk/release/app-release.apk release/AgentLive-1.0.0.apk
+          sha256sum release/AgentLive-1.0.0.apk | tee release/SHA256.txt
+          ls -lh release
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AgentLive-APK
+          path: release/AgentLive-1.0.0.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Agent Live — build ${{ github.run_number }}
+          body: |
+            تطبيق **Agent Live** — نسخة Android أصلية من سكربت الوكيل.
+
+            - واجهة عربية أصلية بـ Kotlin وJetpack Compose وMaterial 3.
+            - بث مباشر للنص والتفكير والأوامر ومخرجات الأدوات.
+            - إنشاء حساب تلقائي أو استعادة الحساب بكلمة المرور.
+            - محادثات محفوظة محليًا، واستيراد محادثات قديمة بمعرفها.
+            - إرفاق الملفات ورفعها للوكيل، وتنزيل APK/السورس الناتج.
+            - استفتاءات تفاعلية، وطلب السورس + APK بضغطة واحدة.
+            - وضع ليلي/نهاري/حسب النظام، وأيقونة وشاشة بداية مخصصة.
+
+            نزّل `AgentLive-1.0.0.apk` من الملفات أدناه وثبّته على أندرويد 8 أو أحدث.
+          files: |
+            release/AgentLive-1.0.0.apk
+            release/SHA256.txt
+          generate_release_notes: true
+          make_latest: true
