@@ -113,6 +113,7 @@ import app.agentlive.ui.theme.AgentCoral
 import app.agentlive.ui.theme.AgentMint
 import app.agentlive.ui.theme.AgentViolet
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
 fun ChatScreen(
@@ -125,6 +126,7 @@ fun ChatScreen(
     val scope = rememberCoroutineScope()
     var menuOpen by rememberSaveable { mutableStateOf(false) }
     var downloadingId by remember { mutableStateOf<String?>(null) }
+    var selectedFile by remember { mutableStateOf<ChatPart?>(null) }
     var showFiles by rememberSaveable { mutableStateOf(false) }
     var input by rememberSaveable(conversation.id) { mutableStateOf("") }
     val picker = rememberLauncherForActivityResult(
@@ -132,17 +134,28 @@ fun ChatScreen(
     ) { uris -> viewModel.addAttachments(uris) }
 
     fun startDownload(artifactId: String, fileName: String) {
-        if (downloadingId != null) return
+        if (downloadingId != null) {
+            Toast.makeText(context, "هناك ملف قيد التجهيز، انتظر لحظة", Toast.LENGTH_SHORT).show()
+            return
+        }
         scope.launch {
             downloadingId = artifactId
             Toast.makeText(context, "جارٍ تجهيز رابط التنزيل...", Toast.LENGTH_SHORT).show()
-            when (val result = viewModel.resolveFileUrl(conversation.id, artifactId)) {
+            val result = withTimeoutOrNull(20_000) {
+                viewModel.resolveFileUrl(conversation.id, artifactId)
+            }
+            when (result) {
                 is app.agentlive.data.SendResult.Success -> {
                     downloadFile(context, result.value, fileName)
                 }
                 is app.agentlive.data.SendResult.Failure -> {
                     Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
                 }
+                null -> Toast.makeText(
+                    context,
+                    "تأخر الخادم في تجهيز الرابط. أعد المحاولة أو استخدم فتح في المتصفح.",
+                    Toast.LENGTH_LONG
+                ).show()
             }
             downloadingId = null
         }
@@ -151,13 +164,33 @@ fun ChatScreen(
     fun copyFileLink(artifactId: String) {
         scope.launch {
             Toast.makeText(context, "جارٍ تجهيز الرابط...", Toast.LENGTH_SHORT).show()
-            when (val result = viewModel.resolveFileUrl(conversation.id, artifactId)) {
+            val result = withTimeoutOrNull(20_000) {
+                viewModel.resolveFileUrl(conversation.id, artifactId)
+            }
+            when (result) {
                 is app.agentlive.data.SendResult.Success -> {
                     copyText(context, "رابط الملف", result.value)
                 }
                 is app.agentlive.data.SendResult.Failure -> {
                     Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
                 }
+                null -> Toast.makeText(context, "تأخر تجهيز الرابط، أعد المحاولة.", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    fun openFileInBrowser(artifactId: String) {
+        scope.launch {
+            Toast.makeText(context, "جارٍ فتح الرابط...", Toast.LENGTH_SHORT).show()
+            val result = withTimeoutOrNull(20_000) {
+                viewModel.resolveFileUrl(conversation.id, artifactId)
+            }
+            when (result) {
+                is app.agentlive.data.SendResult.Success -> openInBrowser(context, result.value)
+                is app.agentlive.data.SendResult.Failure -> {
+                    Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
+                }
+                null -> Toast.makeText(context, "تأخر تجهيز الرابط، أعد المحاولة.", Toast.LENGTH_LONG).show()
             }
         }
     }
@@ -207,10 +240,7 @@ fun ChatScreen(
                 onInput = { input = it },
                 onSuggestion = { input = it },
                 onAttach = { picker.launch(arrayOf("*/*")) },
-                onDownload = { part ->
-                    startDownload(part.artifactId, part.filename.ifBlank { part.artifactId })
-                },
-                onCopyLink = { part -> copyFileLink(part.artifactId) },
+                onFileActions = { part -> selectedFile = part },
                 downloadingId = downloadingId,
                 onSend = {
                     viewModel.sendMessage(input)
@@ -219,6 +249,26 @@ fun ChatScreen(
                 modifier = Modifier.weight(1f)
             )
         }
+    }
+
+    selectedFile?.let { part ->
+        FileActionDialog(
+            part = part,
+            downloading = downloadingId == part.artifactId,
+            onDownload = {
+                selectedFile = null
+                startDownload(part.artifactId, part.filename.ifBlank { part.artifactId })
+            },
+            onCopyLink = {
+                selectedFile = null
+                copyFileLink(part.artifactId)
+            },
+            onOpenBrowser = {
+                selectedFile = null
+                openFileInBrowser(part.artifactId)
+            },
+            onDismiss = { selectedFile = null }
+        )
     }
 
     viewModel.pendingClarification?.let { clarification ->
@@ -371,8 +421,7 @@ private fun ConversationBody(
     onSuggestion: (String) -> Unit,
     onAttach: () -> Unit,
     onSend: () -> Unit,
-    onDownload: (ChatPart) -> Unit,
-    onCopyLink: (ChatPart) -> Unit,
+    onFileActions: (ChatPart) -> Unit,
     downloadingId: String?,
     modifier: Modifier = Modifier
 ) {
@@ -426,8 +475,7 @@ private fun ConversationBody(
                     conversationId = conversation.id,
                     baseUrl = viewModel.baseUrl,
                     verbose = viewModel.verbose,
-                    onDownload = onDownload,
-                    onCopyLink = onCopyLink,
+                    onFileActions = onFileActions,
                     downloadingId = downloadingId
                 )
             }
@@ -548,14 +596,13 @@ private fun MessageItem(
     conversationId: String,
     baseUrl: String,
     verbose: Boolean,
-    onDownload: (ChatPart) -> Unit,
-    onCopyLink: (ChatPart) -> Unit,
+    onFileActions: (ChatPart) -> Unit,
     downloadingId: String?
 ) {
     if (message.role == "user") {
         UserMessage(message, conversationId, baseUrl)
     } else {
-        AssistantMessage(message, conversationId, baseUrl, verbose, onDownload, onCopyLink, downloadingId)
+        AssistantMessage(message, conversationId, baseUrl, verbose, onFileActions, downloadingId)
     }
 }
 
@@ -601,8 +648,7 @@ private fun AssistantMessage(
     conversationId: String,
     baseUrl: String,
     verbose: Boolean,
-    onDownload: (ChatPart) -> Unit,
-    onCopyLink: (ChatPart) -> Unit,
+    onFileActions: (ChatPart) -> Unit,
     downloadingId: String?
 ) {
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
@@ -635,8 +681,7 @@ private fun AssistantMessage(
                             part = part,
                             conversationId = conversationId,
                             baseUrl = baseUrl,
-                            onDownload = { onDownload(part) },
-                            onCopyLink = { onCopyLink(part) },
+                            onOpenActions = { onFileActions(part) },
                             downloading = downloadingId == part.artifactId
                         )
                         part.type == "status" && verbose -> Text(
@@ -835,18 +880,17 @@ private fun FileCard(
     conversationId: String,
     baseUrl: String,
     compact: Boolean = false,
-    onDownload: (() -> Unit)? = null,
-    onCopyLink: (() -> Unit)? = null,
+    onOpenActions: (() -> Unit)? = null,
     downloading: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val canAct = !compact && part.artifactId.isNotBlank() && onDownload != null
+    val canAct = !compact && part.artifactId.isNotBlank() && onOpenActions != null
     Surface(
         color = AgentMint.copy(alpha = 0.09f),
         shape = RoundedCornerShape(14.dp),
         modifier = modifier
             .fillMaxWidth()
-            .clickable(enabled = canAct && !downloading) { onDownload?.invoke() }
+            .clickable(enabled = canAct) { onOpenActions?.invoke() }
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             if (part.caption.isNotBlank()) {
@@ -896,18 +940,18 @@ private fun FileCard(
                 Spacer(Modifier.height(9.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     androidx.compose.material3.OutlinedButton(
-                        onClick = { onDownload?.invoke() },
-                        enabled = !downloading,
+                        onClick = { onOpenActions?.invoke() },
+                        enabled = onOpenActions != null,
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.size(5.dp))
-                        Text(if (downloading) "انتظر..." else "تحميل")
+                        Text(if (downloading) "جارٍ التجهيز..." else "تحميل")
                     }
                     TextButton(
-                        onClick = { onCopyLink?.invoke() },
-                        enabled = onCopyLink != null && !downloading
+                        onClick = { onOpenActions?.invoke() },
+                        enabled = onOpenActions != null
                     ) {
                         Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.size(4.dp))
@@ -1186,6 +1230,74 @@ private fun ClarificationDialog(
 }
 
 @Composable
+private fun FileActionDialog(
+    part: ChatPart,
+    downloading: Boolean,
+    onDownload: () -> Unit,
+    onCopyLink: () -> Unit,
+    onOpenBrowser: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("خيارات الملف") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        if (part.filename.endsWith(".apk", true)) Icons.Outlined.Inventory2 else Icons.Outlined.InsertDriveFile,
+                        contentDescription = null,
+                        tint = AgentMint,
+                        modifier = Modifier.size(30.dp)
+                    )
+                    Spacer(Modifier.size(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = part.filename.ifBlank { "ملف مرفق" },
+                            style = MaterialTheme.typography.titleMedium
+                        )
+                        Text(
+                            text = formatBytes(part.sizeBytes),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                Text(
+                    text = "اختر تنزيل الملف مباشرة أو نسخ رابطه أو فتحه في المتصفح.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = onCopyLink, enabled = !downloading) {
+                        Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.size(4.dp))
+                        Text("نسخ الرابط")
+                    }
+                    TextButton(onClick = onOpenBrowser, enabled = !downloading) {
+                        Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.size(4.dp))
+                        Text("فتح في المتصفح")
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDownload, enabled = !downloading) {
+                if (downloading) {
+                    CircularProgressIndicator(modifier = Modifier.size(15.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.size(6.dp))
+                }
+                Text(if (downloading) "جارٍ التجهيز..." else "تحميل الآن")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إغلاق") }
+        }
+    )
+}
+
+@Composable
 private fun RemoteFilesDialog(
     files: List<app.agentlive.data.RemoteFile>,
     conversationId: String,
@@ -1262,14 +1374,17 @@ private fun downloadFile(context: Context, url: String, fileName: String) {
         manager.enqueue(request)
         Toast.makeText(context, "بدأ تنزيل $fileName", Toast.LENGTH_SHORT).show()
     }.onFailure {
-        val opened = runCatching {
-            context.startActivity(
-                Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
-        }.isSuccess
-        if (!opened) {
-            Toast.makeText(context, "تعذر بدء التنزيل: ${it.message}", Toast.LENGTH_LONG).show()
-        }
+        openInBrowser(context, url)
+    }
+}
+
+private fun openInBrowser(context: Context, url: String) {
+    runCatching {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }.onFailure {
+        Toast.makeText(context, "تعذر فتح الرابط: ${it.message}", Toast.LENGTH_LONG).show()
     }
 }
 
