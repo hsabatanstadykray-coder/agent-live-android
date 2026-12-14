@@ -105,6 +105,7 @@ import app.agentlive.data.ChatMessage
 import app.agentlive.data.ChatPart
 import app.agentlive.data.Clarification
 import app.agentlive.data.Conversation
+import app.agentlive.data.RemoteFile
 import app.agentlive.data.ThemeMode
 import app.agentlive.ui.components.AgentMark
 import app.agentlive.ui.components.GradientDivider
@@ -136,6 +137,22 @@ fun ChatScreen(
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris -> viewModel.addAttachments(uris) }
+
+    val messageFiles = remember(conversation.messages) {
+        conversation.messages
+            .flatMap { message -> message.parts.filter { it.isFile && it.artifactId.isNotBlank() } }
+            .distinctBy { it.artifactId }
+            .map { part ->
+                RemoteFile(
+                    artifactId = part.artifactId,
+                    filename = part.filename.ifBlank { part.artifactId },
+                    sizeBytes = part.sizeBytes,
+                    conversationId = conversation.id,
+                    downloadUrl = ""
+                )
+            }
+    }
+    val fileItems = (messageFiles + viewModel.remoteFiles).distinctBy { it.artifactId }
 
     fun startDownload(artifactId: String, fileName: String) {
         if (downloadingId != null) {
@@ -286,12 +303,14 @@ fun ChatScreen(
 
     if (showFiles) {
         RemoteFilesDialog(
-            files = viewModel.remoteFiles,
+            files = fileItems,
             conversationId = conversation.id,
             baseUrl = viewModel.baseUrl,
+            downloadingId = downloadingId,
             onDownload = { file ->
                 startDownload(file.artifactId, file.filename)
             },
+            onCopyLink = { file -> copyFileLink(file.artifactId) },
             onDismiss = { showFiles = false }
         )
     }
@@ -354,6 +373,13 @@ private fun ChatTopBar(
                             maxLines = 1
                         )
                     }
+                }
+                IconButton(onClick = onFiles) {
+                    Icon(
+                        Icons.Outlined.FolderZip,
+                        contentDescription = "ملفات المحادثة",
+                        tint = AgentMint
+                    )
                 }
                 IconButton(onClick = onToggleTheme) {
                     Icon(
@@ -1314,10 +1340,12 @@ private fun FileActionDialog(
 
 @Composable
 private fun RemoteFilesDialog(
-    files: List<app.agentlive.data.RemoteFile>,
+    files: List<RemoteFile>,
     conversationId: String,
     baseUrl: String,
-    onDownload: (app.agentlive.data.RemoteFile) -> Unit,
+    downloadingId: String?,
+    onDownload: (RemoteFile) -> Unit,
+    onCopyLink: (RemoteFile) -> Unit,
     onDismiss: () -> Unit
 ) {
     AlertDialog(
@@ -1360,8 +1388,18 @@ private fun RemoteFilesDialog(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                IconButton(onClick = { onDownload(file) }) {
-                                    Icon(Icons.Outlined.Download, contentDescription = "تحميل")
+                                if (downloadingId == file.artifactId) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.padding(10.dp).size(18.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    IconButton(onClick = { onCopyLink(file) }) {
+                                        Icon(Icons.Outlined.ContentCopy, contentDescription = "نسخ الرابط")
+                                    }
+                                    IconButton(onClick = { onDownload(file) }) {
+                                        Icon(Icons.Outlined.Download, contentDescription = "تحميل")
+                                    }
                                 }
                             }
                         }
