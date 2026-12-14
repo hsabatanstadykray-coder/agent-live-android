@@ -563,13 +563,16 @@ private fun AssistantMessage(
                     if (index > 0) Spacer(Modifier.height(10.dp))
                     when {
                         part.isText -> MarkdownContent(text = part.text)
+                        part.isTool && part.toolName.isNotBlank() -> ToolCard(part)
+                        part.error.isNotBlank() || part.type == "error" -> ErrorCard(
+                            part.error.ifBlank { "تعذر إكمال العملية." }
+                        )
                         part.isTool -> ToolCard(part)
                         part.isFile -> FileCard(
                             part = part,
                             conversationId = conversationId,
                             baseUrl = baseUrl
                         )
-                        part.error.isNotBlank() || part.type == "error" -> ErrorCard(part.error)
                         part.type == "status" && verbose -> Text(
                             text = part.text,
                             style = MaterialTheme.typography.labelMedium,

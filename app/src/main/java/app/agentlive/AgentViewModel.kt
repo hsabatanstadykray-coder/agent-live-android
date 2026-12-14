@@ -74,6 +74,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         private set
 
     private var liveAssistantId: String? = null
+    private var conflictActiveId: String? = null
 
     init {
         if (prefs.jwt.isNotBlank() && prefs.password.isNotBlank()) {
@@ -214,6 +215,23 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
             pendingClarification = null
             remoteFiles = emptyList()
             refreshRemoteFiles(id)
+            resumeActiveInBackground(id)
+        }
+    }
+
+    private fun resumeActiveInBackground(id: String) {
+        if (sending) return
+        viewModelScope.launch {
+            if (currentConversation?.id != id) return@launch
+            sending = true
+            val resumed = resumeActiveResponseIfAny(id)
+            if (resumed) {
+                noticeText = "تم استئناف متابعة الرد الذي كان قيد التنفيذ."
+                statusText = ""
+            }
+            sending = false
+            persist()
+            refreshRemoteFiles(id)
         }
     }
 
@@ -309,6 +327,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         if (messageText.isBlank() && pendingAttachments.isEmpty()) return
         val attachmentsSnapshot = pendingAttachments
         sending = true
+        conflictActiveId = null
         errorText = null
         noticeText = null
         statusText = "جارٍ تجهيز الرسالة..."
@@ -354,6 +373,12 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                 uploaded.add((uploadResult as SendResult.Success).value)
             }
 
+            statusText = "فحص حالة المحادثة..."
+            if (resumeActiveResponseIfAny(conversationId)) {
+                noticeText = "كان هناك رد قيد التنفيذ؛ تمت متابعته ثم سيبدأ طلبك الجديد."
+                conversation = currentConversation ?: conversation
+            }
+
             val userParts = mutableListOf<ChatPart>()
             uploaded.forEach { attachment ->
                 userParts.add(
@@ -396,16 +421,33 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
 
             when (result) {
                 is SendResult.Failure -> {
-                    appendError(result.message)
-                    errorText = result.message
-                    markAssistantStopped()
-                    statusText = ""
-                    sending = false
-                    persist()
+                    val activeId = result.activeResponseId
+                    if (activeId != null) {
+                        statusText = "هناك رد قيد التنفيذ — تتم متابعته الآن..."
+                        noticeText = "سيتم إرسال رسالتك تلقائيًا بعد اكتمال الرد الحالي."
+                        pollUntilDone(conversationId, activeId)
+                        markAssistantStopped()
+                        retryQueuedTurn(conversationId, messageText, uploaded)
+                    } else {
+                        appendError(result.message)
+                        errorText = result.message
+                        markAssistantStopped()
+                        statusText = ""
+                        sending = false
+                        persist()
+                    }
                 }
                 is SendResult.Success -> {
+                    val detectedConflict = conflictActiveId
+                    conflictActiveId = null
                     val responseId = result.value
-                    if (responseId.isNullOrBlank()) {
+                    if (detectedConflict != null) {
+                        statusText = "هناك رد قيد التنفيذ — تتم متابعته الآن..."
+                        noticeText = "سيتم إرسال رسالتك تلقائيًا بعد اكتمال الرد الحالي."
+                        pollUntilDone(conversationId, detectedConflict)
+                        markAssistantStopped()
+                        retryQueuedTurn(conversationId, messageText, uploaded)
+                    } else if (responseId.isNullOrBlank()) {
                         markAssistantStopped()
                         statusText = ""
                         sending = false
@@ -425,6 +467,77 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             refreshRemoteFiles(conversationId)
+        }
+    }
+
+    private suspend fun resumeActiveResponseIfAny(conversationId: String): Boolean {
+        val active = withContext(Dispatchers.IO) { api.getConversationActiveId(conversationId) }
+        if (active !is SendResult.Success) return false
+        val activeId = active.value
+        if (activeId.isBlank()) return false
+        val conversation = currentConversation ?: return false
+        val assistant = ChatMessage(role = "assistant", parts = emptyList(), streaming = true)
+        liveAssistantId = assistant.id
+        updateConversation(
+            conversation.copy(
+                messages = conversation.messages + assistant,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+        statusText = "هناك رد قيد التنفيذ — تتم متابعته قبل إرسال طلبك..."
+        pollUntilDone(conversationId, activeId)
+        markAssistantStopped()
+        return true
+    }
+
+    private suspend fun retryQueuedTurn(
+        conversationId: String,
+        messageText: String,
+        attachments: List<PendingAttachment>
+    ) {
+        val conversation = currentConversation ?: return
+        val assistant = ChatMessage(role = "assistant", parts = emptyList(), streaming = true)
+        liveAssistantId = assistant.id
+        updateConversation(
+            conversation.copy(
+                messages = conversation.messages + assistant,
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+        persist()
+        statusText = "إرسال طلبك بعد اكتمال الرد السابق..."
+        val events = Channel<JSONObject>(Channel.UNLIMITED)
+        val collector = launch(Dispatchers.Main) {
+            for (event in events) handleEvent(event)
+        }
+        val retry = withContext(Dispatchers.IO) {
+            api.sendMessage(conversationId, messageText, attachments) { events.trySend(it) }
+        }
+        events.close()
+        collector.join()
+        when (retry) {
+            is SendResult.Failure -> {
+                appendError(retry.message)
+                errorText = retry.message
+                markAssistantStopped()
+                statusText = ""
+                sending = false
+                persist()
+            }
+            is SendResult.Success -> {
+                val responseId = retry.value
+                if (responseId.isNullOrBlank()) {
+                    markAssistantStopped()
+                } else if (pendingClarification != null) {
+                    statusText = "بانتظار إجابتك على الأسئلة"
+                } else {
+                    pollUntilDone(conversationId, responseId)
+                    markAssistantStopped()
+                }
+                statusText = ""
+                sending = false
+                persist()
+            }
         }
     }
 
@@ -517,7 +630,13 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
     private fun handleEvent(event: JSONObject) {
         val type = event.optString("type")
         if (event.has("error") && type.isBlank()) {
-            appendError(event.optString("error"))
+            val activeId = AgentApi.findActiveResponseId(event)
+            if (activeId != null || AgentApi.isConflictPayload(event)) {
+                conflictActiveId = activeId
+                statusText = "هناك رد قيد التنفيذ — سيتم استئنافه تلقائيًا..."
+                return
+            }
+            appendError(AgentApi.jsonToText(event.opt("error")))
             return
         }
         when (type) {

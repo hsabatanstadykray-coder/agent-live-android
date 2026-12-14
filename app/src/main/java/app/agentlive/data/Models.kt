@@ -108,5 +108,8 @@ data class ToolEvent(
 
 sealed class SendResult<out T> {
     data class Success<T>(val value: T) : SendResult<T>()
-    data class Failure(val message: String) : SendResult<Nothing>()
+    data class Failure(
+        val message: String,
+        val activeResponseId: String? = null
+    ) : SendResult<Nothing>()
 }

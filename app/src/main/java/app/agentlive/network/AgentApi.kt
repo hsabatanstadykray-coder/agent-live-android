@@ -190,9 +190,15 @@ class AgentApi(private val prefs: Preferences) {
             .build()
 
         var responseId = ""
+        var conflictActiveId: String? = null
+        var conflictMessage = ""
         client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
                 val err = response.body?.string().orEmpty()
+                val activeId = findActiveResponseId(err)
+                if (activeId != null || isConflictPayload(err)) {
+                    return SendResult.Failure(CONFLICT_MESSAGE, activeId)
+                }
                 return SendResult.Failure("فشل إرسال الرسالة (HTTP ${response.code}): ${err.take(220)}")
             }
             val source = response.body?.source()
@@ -222,6 +228,11 @@ class AgentApi(private val prefs: Preferences) {
                 if (payloadLine.startsWith("{")) {
                     val event = runCatching { JSONObject(payloadLine) }.getOrNull()
                     if (event != null) {
+                        if (isConflictPayload(event)) {
+                            conflictActiveId = findActiveResponseId(event)
+                            conflictMessage = CONFLICT_MESSAGE
+                            break
+                        }
                         if (event.optString("type") == "start") {
                             responseId = event.optString("messageId")
                         }
@@ -238,6 +249,9 @@ class AgentApi(private val prefs: Preferences) {
             if (rawLines == 0) {
                 return SendResult.Failure("لم يرجع الخادم أي أحداث. قد تكون خدمة المحادثة متوقفة مؤقتًا.")
             }
+        }
+        if (conflictActiveId != null || conflictMessage.isNotBlank()) {
+            return SendResult.Failure(conflictMessage.ifBlank { CONFLICT_MESSAGE }, conflictActiveId)
         }
         SendResult.Success(responseId.ifBlank { null })
     }.getOrElse { SendResult.Failure(it.friendlyMessage()) }
@@ -565,7 +579,42 @@ class AgentApi(private val prefs: Preferences) {
             .getOrDefault(System.currentTimeMillis())
 
     companion object {
+        const val CONFLICT_MESSAGE =
+            "هناك رد قيد التنفيذ بالفعل؛ سيتابع التطبيق الرد الحالي ثم يرسل طلبك تلقائيًا."
+
         private const val MAX_POLL_MS = 30 * 60 * 1000L
+
+        fun isConflictPayload(value: Any?): Boolean = when (value) {
+            null, JSONObject.NULL -> false
+            is JSONObject -> {
+                if (value.optInt("status") == 409 || value.optInt("statusCode") == 409) {
+                    true
+                } else if (value.optString("code").contains("CHAT_CONFLICT")) {
+                    true
+                } else {
+                    val error = value.opt("error")
+                    if (error != null && error != JSONObject.NULL) isConflictPayload(error) else false
+                }
+            }
+            is JSONArray -> (0 until value.length()).any { isConflictPayload(value.opt(it)) }
+            is String -> value.contains("CHAT_CONFLICT") || value.contains("TURN_ACTIVE")
+            else -> false
+        }
+
+        fun findActiveResponseId(value: Any?): String? = when (value) {
+            null, JSONObject.NULL -> null
+            is JSONObject -> {
+                val direct = value.optString("activeResponseId")
+                if (direct.isNotBlank()) direct
+                else value.keys().asSequence().mapNotNull { findActiveResponseId(value.opt(it)) }.firstOrNull()
+            }
+            is JSONArray -> (0 until value.length()).mapNotNull { findActiveResponseId(value.opt(it)) }.firstOrNull()
+            is String -> {
+                val parsed = runCatching { JSONObject(value) }.getOrNull()
+                findActiveResponseId(parsed)
+            }
+            else -> null
+        }
 
         fun jsonToText(value: Any?): String = when (value) {
             null, JSONObject.NULL -> ""

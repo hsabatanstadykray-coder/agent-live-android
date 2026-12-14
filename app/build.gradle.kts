@@ -12,9 +12,22 @@ android {
         applicationId = "app.agentlive"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
         vectorDrawables { useSupportLibrary = true }
+    }
+
+    val releaseKeystore = System.getenv("AGENT_KEYSTORE_FILE")
+
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = System.getenv("AGENT_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("AGENT_KEY_ALIAS")
+                keyPassword = System.getenv("AGENT_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -24,7 +37,8 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
+                ?: signingConfigs.getByName("debug")
         }
     }
 
