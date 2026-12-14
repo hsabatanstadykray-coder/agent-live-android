@@ -23,6 +23,7 @@ import app.agentlive.data.SendResult
 import app.agentlive.data.ThemeMode
 import app.agentlive.network.AgentApi
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -427,7 +428,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private suspend fun pollUntilDone(conversationId: String, responseId: String) {
+    private suspend fun pollUntilDone(conversationId: String, responseId: String) = coroutineScope {
         val events = Channel<JSONObject>(Channel.UNLIMITED)
         val collector = launch(Dispatchers.Main) {
             for (event in events) {
