@@ -2,6 +2,7 @@ package app.agentlive.ui.screens
 
 import android.app.DownloadManager
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Environment
 import android.widget.Toast
@@ -34,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -76,6 +78,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -102,11 +105,13 @@ import app.agentlive.ui.components.AgentMark
 import app.agentlive.ui.components.GradientDivider
 import app.agentlive.ui.components.MarkdownContent
 import app.agentlive.ui.components.Pill
+import app.agentlive.ui.components.copyText
 import app.agentlive.ui.components.formatBytes
 import app.agentlive.ui.theme.AgentAmber
 import app.agentlive.ui.theme.AgentCoral
 import app.agentlive.ui.theme.AgentMint
 import app.agentlive.ui.theme.AgentViolet
+import kotlinx.coroutines.launch
 
 @Composable
 fun ChatScreen(
@@ -116,13 +121,45 @@ fun ChatScreen(
 ) {
     val conversation = viewModel.currentConversation ?: return
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
     var menuOpen by rememberSaveable { mutableStateOf(false) }
+    var downloadingId by remember { mutableStateOf<String?>(null) }
     var showFiles by rememberSaveable { mutableStateOf(false) }
     var input by rememberSaveable(conversation.id) { mutableStateOf("") }
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments()
     ) { uris -> viewModel.addAttachments(uris) }
+
+    fun startDownload(artifactId: String, fileName: String) {
+        if (downloadingId != null) return
+        scope.launch {
+            downloadingId = artifactId
+            Toast.makeText(context, "جارٍ تجهيز رابط التنزيل...", Toast.LENGTH_SHORT).show()
+            when (val result = viewModel.resolveFileUrl(conversation.id, artifactId)) {
+                is app.agentlive.data.SendResult.Success -> {
+                    downloadFile(context, result.value, fileName)
+                }
+                is app.agentlive.data.SendResult.Failure -> {
+                    Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
+                }
+            }
+            downloadingId = null
+        }
+    }
+
+    fun copyFileLink(artifactId: String) {
+        scope.launch {
+            Toast.makeText(context, "جارٍ تجهيز الرابط...", Toast.LENGTH_SHORT).show()
+            when (val result = viewModel.resolveFileUrl(conversation.id, artifactId)) {
+                is app.agentlive.data.SendResult.Success -> {
+                    copyText(context, "رابط الملف", result.value)
+                }
+                is app.agentlive.data.SendResult.Failure -> {
+                    Toast.makeText(context, result.message, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -151,8 +188,7 @@ fun ChatScreen(
                     )
                 },
                 onCopyId = {
-                    clipboard.setText(AnnotatedString(conversation.id))
-                    Toast.makeText(context, "تم نسخ معرف المحادثة", Toast.LENGTH_SHORT).show()
+                    copyText(context, "معرف المحادثة", conversation.id)
                 },
                 onSource = { viewModel.requestSourceAndApk() },
                 onFiles = {
@@ -170,6 +206,11 @@ fun ChatScreen(
                 onInput = { input = it },
                 onSuggestion = { input = it },
                 onAttach = { picker.launch(arrayOf("*/*")) },
+                onDownload = { part ->
+                    startDownload(part.artifactId, part.filename.ifBlank { part.artifactId })
+                },
+                onCopyLink = { part -> copyFileLink(part.artifactId) },
+                downloadingId = downloadingId,
                 onSend = {
                     viewModel.sendMessage(input)
                     input = ""
@@ -194,7 +235,7 @@ fun ChatScreen(
             conversationId = conversation.id,
             baseUrl = viewModel.baseUrl,
             onDownload = { file ->
-                downloadFile(context, file.downloadUrl, file.filename)
+                startDownload(file.artifactId, file.filename)
             },
             onDismiss = { showFiles = false }
         )
@@ -329,6 +370,9 @@ private fun ConversationBody(
     onSuggestion: (String) -> Unit,
     onAttach: () -> Unit,
     onSend: () -> Unit,
+    onDownload: (ChatPart) -> Unit,
+    onCopyLink: (ChatPart) -> Unit,
+    downloadingId: String?,
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
@@ -370,7 +414,10 @@ private fun ConversationBody(
                     message = message,
                     conversationId = conversation.id,
                     baseUrl = viewModel.baseUrl,
-                    verbose = viewModel.verbose
+                    verbose = viewModel.verbose,
+                    onDownload = onDownload,
+                    onCopyLink = onCopyLink,
+                    downloadingId = downloadingId
                 )
             }
             if (viewModel.statusText.isNotBlank() || viewModel.sending) {
@@ -494,12 +541,15 @@ private fun MessageItem(
     message: ChatMessage,
     conversationId: String,
     baseUrl: String,
-    verbose: Boolean
+    verbose: Boolean,
+    onDownload: (ChatPart) -> Unit,
+    onCopyLink: (ChatPart) -> Unit,
+    downloadingId: String?
 ) {
     if (message.role == "user") {
         UserMessage(message, conversationId, baseUrl)
     } else {
-        AssistantMessage(message, conversationId, baseUrl, verbose)
+        AssistantMessage(message, conversationId, baseUrl, verbose, onDownload, onCopyLink, downloadingId)
     }
 }
 
@@ -526,11 +576,13 @@ private fun UserMessage(message: ChatMessage, conversationId: String, baseUrl: S
                 }
                 val text = message.plainText
                 if (text.isNotBlank()) {
-                    Text(
-                        text = text,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    SelectionContainer {
+                        Text(
+                            text = text,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
             }
         }
@@ -542,7 +594,10 @@ private fun AssistantMessage(
     message: ChatMessage,
     conversationId: String,
     baseUrl: String,
-    verbose: Boolean
+    verbose: Boolean,
+    onDownload: (ChatPart) -> Unit,
+    onCopyLink: (ChatPart) -> Unit,
+    downloadingId: String?
 ) {
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         AgentMark(size = 34.dp, corner = 11.dp)
@@ -562,7 +617,9 @@ private fun AssistantMessage(
                 visibleParts.forEachIndexed { index, part ->
                     if (index > 0) Spacer(Modifier.height(10.dp))
                     when {
-                        part.isText -> MarkdownContent(text = part.text)
+                        part.isText -> SelectionContainer {
+                            MarkdownContent(text = part.text)
+                        }
                         part.isTool && part.toolName.isNotBlank() -> ToolCard(part)
                         part.error.isNotBlank() || part.type == "error" -> ErrorCard(
                             part.error.ifBlank { "تعذر إكمال العملية." }
@@ -571,7 +628,10 @@ private fun AssistantMessage(
                         part.isFile -> FileCard(
                             part = part,
                             conversationId = conversationId,
-                            baseUrl = baseUrl
+                            baseUrl = baseUrl,
+                            onDownload = { onDownload(part) },
+                            onCopyLink = { onCopyLink(part) },
+                            downloading = downloadingId == part.artifactId
                         )
                         part.type == "status" && verbose -> Text(
                             text = part.text,
@@ -723,29 +783,42 @@ private fun ToolCard(part: ChatPart) {
 
 @Composable
 private fun CodePanel(title: String, content: String, accent: Color) {
+    val context = LocalContext.current
     Surface(
         color = Color.Black.copy(alpha = 0.16f),
         shape = RoundedCornerShape(11.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(10.dp)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelMedium,
-                color = accent
-            )
-            Spacer(Modifier.height(5.dp))
-            Text(
-                text = content.take(12000),
-                style = MaterialTheme.typography.bodyMedium.copy(
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp
-                ),
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier
-                    .horizontalScroll(rememberScrollState())
-            )
+        Column(modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = accent,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = { copyText(context, title, content) }) {
+                    Icon(
+                        Icons.Outlined.ContentCopy,
+                        contentDescription = "نسخ",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+            }
+            SelectionContainer {
+                Text(
+                    text = content.take(12000),
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        lineHeight = 18.sp
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                )
+            }
         }
     }
 }
@@ -756,15 +829,18 @@ private fun FileCard(
     conversationId: String,
     baseUrl: String,
     compact: Boolean = false,
+    onDownload: (() -> Unit)? = null,
+    onCopyLink: (() -> Unit)? = null,
+    downloading: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
-    val url = if (part.artifactId.isNotBlank()) "$baseUrl/d/$conversationId/${part.artifactId}" else ""
+    val canAct = !compact && part.artifactId.isNotBlank() && onDownload != null
     Surface(
         color = AgentMint.copy(alpha = 0.09f),
         shape = RoundedCornerShape(14.dp),
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(enabled = canAct && !downloading) { onDownload?.invoke() }
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             if (part.caption.isNotBlank()) {
@@ -780,12 +856,20 @@ private fun FileCard(
                     color = AgentMint.copy(alpha = 0.16f),
                     shape = RoundedCornerShape(11.dp)
                 ) {
-                    Icon(
-                        imageVector = if (part.filename.endsWith(".apk", true)) Icons.Outlined.Inventory2 else Icons.Outlined.InsertDriveFile,
-                        contentDescription = null,
-                        tint = AgentMint,
-                        modifier = Modifier.padding(9.dp).size(20.dp)
-                    )
+                    if (downloading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.padding(10.dp).size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = AgentMint
+                        )
+                    } else {
+                        Icon(
+                            imageVector = if (part.filename.endsWith(".apk", true)) Icons.Outlined.Inventory2 else Icons.Outlined.InsertDriveFile,
+                            contentDescription = null,
+                            tint = AgentMint,
+                            modifier = Modifier.padding(9.dp).size(20.dp)
+                        )
+                    }
                 }
                 Spacer(Modifier.size(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
@@ -796,31 +880,32 @@ private fun FileCard(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = formatBytes(part.sizeBytes),
+                        text = if (downloading) "جارٍ تجهيز الرابط..." else formatBytes(part.sizeBytes),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
-            if (!compact && url.isNotBlank()) {
+            if (canAct) {
                 Spacer(Modifier.height(9.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     androidx.compose.material3.OutlinedButton(
-                        onClick = { downloadFile(context, url, part.filename.ifBlank { part.artifactId }) },
+                        onClick = { onDownload?.invoke() },
+                        enabled = !downloading,
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier.weight(1f)
                     ) {
                         Icon(Icons.Outlined.Download, contentDescription = null, modifier = Modifier.size(17.dp))
                         Spacer(Modifier.size(5.dp))
-                        Text("تحميل")
+                        Text(if (downloading) "انتظر..." else "تحميل")
                     }
-                    TextButton(onClick = {
-                        clipboard.setText(AnnotatedString(url))
-                        Toast.makeText(context, "تم نسخ الرابط", Toast.LENGTH_SHORT).show()
-                    }) {
+                    TextButton(
+                        onClick = { onCopyLink?.invoke() },
+                        enabled = onCopyLink != null && !downloading
+                    ) {
                         Icon(Icons.Outlined.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.size(4.dp))
-                        Text("الرابط")
+                        Text("نسخ الرابط")
                     }
                 }
             }
@@ -1119,7 +1204,9 @@ private fun RemoteFilesDialog(
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                             shape = RoundedCornerShape(13.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onDownload(file) }
                         ) {
                             Row(
                                 modifier = Modifier.padding(10.dp),
@@ -1169,7 +1256,14 @@ private fun downloadFile(context: Context, url: String, fileName: String) {
         manager.enqueue(request)
         Toast.makeText(context, "بدأ تنزيل $fileName", Toast.LENGTH_SHORT).show()
     }.onFailure {
-        Toast.makeText(context, "تعذر بدء التنزيل: ${it.message}", Toast.LENGTH_LONG).show()
+        val opened = runCatching {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }.isSuccess
+        if (!opened) {
+            Toast.makeText(context, "تعذر بدء التنزيل: ${it.message}", Toast.LENGTH_LONG).show()
+        }
     }
 }
 

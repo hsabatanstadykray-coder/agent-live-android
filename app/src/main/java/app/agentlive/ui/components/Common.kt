@@ -1,5 +1,9 @@
 package app.agentlive.ui.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,7 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
@@ -166,7 +170,7 @@ private fun MarkdownRichText(text: String, color: Color) {
 
 @Composable
 private fun CodeBlock(language: String, code: String) {
-    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
     val scheme = MaterialTheme.colorScheme
     Surface(
         color = scheme.surfaceVariant.copy(alpha = 0.7f),
@@ -190,7 +194,7 @@ private fun CodeBlock(language: String, code: String) {
                         ),
                         modifier = Modifier.weight(1f)
                     )
-                    IconButton(onClick = { clipboard.setText(AnnotatedString(code)) }) {
+                    IconButton(onClick = { copyText(context, "الكود", code) }) {
                         Icon(
                             imageVector = Icons.Outlined.ContentCopy,
                             contentDescription = "نسخ الكود",
@@ -367,6 +371,16 @@ private fun AnnotatedString.Builder.appendInline(raw: String, color: Color, acce
             }
         }
         index = bestEnd
+    }
+}
+
+fun copyText(context: Context, label: String, text: String) {
+    runCatching {
+        val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        manager.setPrimaryClip(ClipData.newPlainText(label, text))
+        Toast.makeText(context, "تم النسخ", Toast.LENGTH_SHORT).show()
+    }.onFailure {
+        Toast.makeText(context, "تعذر النسخ: ${it.message}", Toast.LENGTH_SHORT).show()
     }
 }
 

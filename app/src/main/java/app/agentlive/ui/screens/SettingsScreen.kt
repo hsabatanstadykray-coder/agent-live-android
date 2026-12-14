@@ -48,9 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,6 +58,7 @@ import app.agentlive.data.ThemeMode
 import app.agentlive.ui.components.AgentMark
 import app.agentlive.ui.components.GradientDivider
 import app.agentlive.ui.components.Pill
+import app.agentlive.ui.components.copyText
 import app.agentlive.ui.components.StatusDot
 import app.agentlive.ui.theme.AgentAmber
 import app.agentlive.ui.theme.AgentCoral
@@ -73,7 +72,6 @@ fun SettingsScreen(
     onLoggedOut: () -> Unit
 ) {
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
     var showPassword by rememberSaveable { mutableStateOf(false) }
     var confirmReset by rememberSaveable { mutableStateOf(false) }
     var showLogout by rememberSaveable { mutableStateOf(false) }
@@ -159,8 +157,7 @@ fun SettingsScreen(
                             )
                         }
                         IconButton(onClick = {
-                            clipboard.setText(AnnotatedString(viewModel.session.password))
-                            Toast.makeText(context, "تم نسخ مفتاح الحساب", Toast.LENGTH_SHORT).show()
+                            copyText(context, "مفتاح الحساب", viewModel.session.password)
                         }) {
                             Icon(
                                 Icons.Outlined.ContentCopy,
@@ -286,7 +283,7 @@ fun SettingsScreen(
             }
 
             Spacer(Modifier.height(14.dp))
-            SettingsCard(title = "حول التطبيق", subtitle = "Agent Live 1.0.3") {
+            SettingsCard(title = "حول التطبيق", subtitle = "Agent Live 1.0.4") {
                 Row(verticalAlignment = Alignment.Top) {
                     Icon(
                         Icons.Outlined.Description,

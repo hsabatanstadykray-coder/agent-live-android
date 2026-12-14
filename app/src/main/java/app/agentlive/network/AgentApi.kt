@@ -553,6 +553,18 @@ class AgentApi(private val prefs: Preferences) {
         }
     }.getOrElse { SendResult.Failure(it.friendlyMessage()) }
 
+    fun getDownloadUrl(conversationId: String, artifactId: String): SendResult<String> = runCatching {
+        if (conversationId.isBlank() || artifactId.isBlank()) {
+            return SendResult.Failure("معرف الملف أو المحادثة غير متوفر")
+        }
+        val data = proxyGet(
+            "/v1/conversations/$conversationId/artifacts/$artifactId/download-url?disposition=attachment"
+        ) ?: return SendResult.Failure("تعذر تجهيز رابط التنزيل من الخادم")
+        val url = data.optString("url").ifBlank { data.optString("downloadUrl") }
+        if (url.isBlank()) SendResult.Failure("لم يُرجع الخادم رابط تنزيل صالحًا")
+        else SendResult.Success(url)
+    }.getOrElse { SendResult.Failure(it.friendlyMessage()) }
+
     fun cancelAll() {
         client.dispatcher.cancelAll()
         client.connectionPool.evictAll()

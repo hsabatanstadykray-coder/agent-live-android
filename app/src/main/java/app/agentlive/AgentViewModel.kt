@@ -621,6 +621,9 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         pendingClarification = null
     }
 
+    suspend fun resolveFileUrl(conversationId: String, artifactId: String): SendResult<String> =
+        withContext(Dispatchers.IO) { api.getDownloadUrl(conversationId, artifactId) }
+
     fun requestSourceAndApk() {
         sendMessage(
             "ابعتلي السورس كامل في ملف source.zip مع ملف APK النهائي، " +

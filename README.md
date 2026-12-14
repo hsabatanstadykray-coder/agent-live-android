@@ -6,7 +6,7 @@
 
 ## التحميل
 
-- **APK:** <https://github.com/hsabatanstadykray-coder/agent-live-android/releases/latest/download/AgentLive-1.0.3.apk>
+- **APK:** <https://github.com/hsabatanstadykray-coder/agent-live-android/releases/latest/download/AgentLive-1.0.4.apk>
 - **السورس:** <https://github.com/hsabatanstadykray-coder/agent-live-android>
 - **كل الإصدارات:** <https://github.com/hsabatanstadykray-coder/agent-live-android/releases>
 
@@ -21,7 +21,7 @@
 - **استيراد محادثة**: ألصق `conversation_id` لعرض رسائله وملفاته داخل التطبيق.
 - **مرفقات**: اختيار عدة ملفات، رفعها عبر روابط artifacts، ثم إرسالها مع النص.
 - **استفتاءات**: نافذة أسئلة مع اختيارات أو إجابات نصية، ثم متابعة التنفيذ حيًا.
-- **الملفات**: بطاقات قابلة للتنزيل لكل ملف، وطلب «السورس + APK» من قائمة المحادثة.
+- **الملفات**: بطاقات قابلة للتنزيل لكل ملف عبر روابط موقّعة، ونسخ موثوق للنصوص والروابط، وطلب «السورس + APK» من القائمة.
 - **الوضع الليلي**: ليلي، نهاري، أو حسب النظام، مع تبديل سريع من الشريط العلوي.
 - **تسجيل دخول مقاوم للانقطاع**: مهلة قصيرة، رسالة واضحة، إعادة محاولة، تغيير الخادم، ورابط حالة الخادم.
 - **متابعة الردود النشطة**: إذا وصل `CHAT_CONFLICT`، يتابع التطبيق الرد الجاري ثم يرسل الطلب تلقائيًا بدل إظهار الخطأ.
