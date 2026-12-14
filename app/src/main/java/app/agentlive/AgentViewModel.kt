@@ -507,7 +507,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         persist()
         statusText = "إرسال طلبك بعد اكتمال الرد السابق..."
         val events = Channel<JSONObject>(Channel.UNLIMITED)
-        val collector = launch(Dispatchers.Main) {
+        val collector = viewModelScope.launch(Dispatchers.Main) {
             for (event in events) handleEvent(event)
         }
         val retry = withContext(Dispatchers.IO) {
