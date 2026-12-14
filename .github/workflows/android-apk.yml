@@ -50,16 +50,16 @@ jobs:
       - name: Prepare artifact
         run: |
           mkdir -p release
-          cp app/build/outputs/apk/release/app-release.apk release/AgentLive-1.0.6.apk
-          sha256sum release/AgentLive-1.0.6.apk | tee release/SHA256.txt
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs release/AgentLive-1.0.6.apk
+          cp app/build/outputs/apk/release/app-release.apk release/AgentLive-1.0.7.apk
+          sha256sum release/AgentLive-1.0.7.apk | tee release/SHA256.txt
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs release/AgentLive-1.0.7.apk
           ls -lh release
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
         with:
           name: AgentLive-APK
-          path: release/AgentLive-1.0.6.apk
+          path: release/AgentLive-1.0.7.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -76,6 +76,7 @@ jobs:
             - تنزيل الملفات عبر روابط موقّعة حديثة، ونسخ موثوق للنصوص والروابط.
             - متابعة تلقائية لآخر سطر أثناء كتابة الأكواد والردود الطويلة.
             - نافذة خيارات لكل ملف: تحميل، فتح في المتصفح، ونسخ الرابط.
+            - إصلاح الشاشة السوداء عند فتح لوحة المفاتيح مع تثبيت المحادثة على آخر سطر.
             - بث مباشر للنص والتفكير والأوامر ومخرجات الأدوات.
             - إنشاء حساب تلقائي أو استعادة الحساب بكلمة المرور.
             - محادثات محفوظة محليًا، واستيراد محادثات قديمة بمعرفها.
@@ -83,9 +84,9 @@ jobs:
             - استفتاءات تفاعلية، وطلب السورس + APK بضغطة واحدة.
             - وضع ليلي/نهاري/حسب النظام، وأيقونة وشاشة بداية مخصصة.
 
-            نزّل `AgentLive-1.0.6.apk` من الملفات أدناه وثبّته على أندرويد 8 أو أحدث.
+            نزّل `AgentLive-1.0.7.apk` من الملفات أدناه وثبّته على أندرويد 8 أو أحدث.
           files: |
-            release/AgentLive-1.0.6.apk
+            release/AgentLive-1.0.7.apk
             release/SHA256.txt
           generate_release_notes: true
           make_latest: true

@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -31,6 +33,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -88,6 +91,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -431,19 +435,30 @@ private fun ConversationBody(
     val lastLength = last?.parts?.sumOf { it.text.length } ?: 0
     val showWorking = viewModel.statusText.isNotBlank() || viewModel.sending
     val followLatest by remember {
-        derivedStateOf { !listState.canScrollBackward }
+        derivedStateOf { !listState.canScrollForward }
+    }
+    val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
+
+    suspend fun scrollToLatest() {
+        if (messages.isEmpty() && !showWorking) return
+        val lastIndex = if (messages.isEmpty()) 0
+        else messages.lastIndex + if (showWorking) 1 else 0
+        runCatching {
+            listState.scrollToItem(lastIndex)
+            listState.scrollBy(1_000_000f)
+        }
     }
 
     LaunchedEffect(messages.size, lastLength, viewModel.statusText, showWorking) {
-        if ((messages.isNotEmpty() || showWorking) && followLatest) {
-            runCatching { listState.animateScrollToItem(0) }
-        }
+        if (followLatest) scrollToLatest()
+    }
+    LaunchedEffect(imeBottom) {
+        if (imeBottom > 0) scrollToLatest()
     }
 
     Column(modifier = modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
-            reverseLayout = messages.isNotEmpty() || showWorking,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
@@ -455,11 +470,6 @@ private fun ConversationBody(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (showWorking) {
-                item(key = "__working__") {
-                    WorkingIndicator(viewModel.statusText.ifBlank { "الوكيل يعمل..." })
-                }
-            }
             if (messages.isEmpty() && !showWorking) {
                 item(key = "__empty__") {
                     EmptyChat(
@@ -469,7 +479,7 @@ private fun ConversationBody(
                     )
                 }
             }
-            items(messages.asReversed(), key = { it.id }) { message ->
+            items(messages, key = { it.id }) { message ->
                 MessageItem(
                     message = message,
                     conversationId = conversation.id,
@@ -478,6 +488,11 @@ private fun ConversationBody(
                     onFileActions = onFileActions,
                     downloadingId = downloadingId
                 )
+            }
+            if (showWorking) {
+                item(key = "__working__") {
+                    WorkingIndicator(viewModel.statusText.ifBlank { "الوكيل يعمل..." })
+                }
             }
         }
 
