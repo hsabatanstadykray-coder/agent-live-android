@@ -34,9 +34,9 @@ class AgentApi(private val prefs: Preferences) {
         .build()
 
     private val accountClient: OkHttpClient = client.newBuilder()
-        .connectTimeout(9, TimeUnit.SECONDS)
-        .readTimeout(18, TimeUnit.SECONDS)
-        .callTimeout(24, TimeUnit.SECONDS)
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(12, TimeUnit.SECONDS)
+        .callTimeout(15, TimeUnit.SECONDS)
         .retryOnConnectionFailure(false)
         .build()
 

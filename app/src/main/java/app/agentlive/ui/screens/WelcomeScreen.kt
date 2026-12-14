@@ -51,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -75,6 +76,7 @@ fun WelcomeScreen(viewModel: AgentViewModel) {
     var advanced by rememberSaveable { mutableStateOf(false) }
     var baseUrl by rememberSaveable { mutableStateOf(viewModel.baseUrl) }
     val focus = LocalFocusManager.current
+    val uriHandler = LocalUriHandler.current
 
     Box(
         modifier = Modifier
@@ -273,6 +275,11 @@ fun WelcomeScreen(viewModel: AgentViewModel) {
                                     ) { Text("إعادة المحاولة") }
                                     TextButton(onClick = { advanced = true }) {
                                         Text("تغيير الخادم")
+                                    }
+                                    TextButton(onClick = {
+                                        runCatching { uriHandler.openUri("https://t.me/editortrue") }
+                                    }) {
+                                        Text("حالة الخادم")
                                     }
                                 }
                             }
