@@ -89,7 +89,7 @@ class AgentViewModel(application: Application) : AndroidViewModel(application) {
         prefs.themeMode = mode
     }
 
-    fun setVerbose(value: Boolean) {
+    fun updateVerbose(value: Boolean) {
         verbose = value
         prefs.verbose = value
     }

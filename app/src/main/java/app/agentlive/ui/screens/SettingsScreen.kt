@@ -234,7 +234,7 @@ fun SettingsScreen(
                     }
                     Switch(
                         checked = viewModel.verbose,
-                        onCheckedChange = viewModel::setVerbose
+                        onCheckedChange = viewModel::updateVerbose
                     )
                 }
             }
