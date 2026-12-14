@@ -74,6 +74,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -379,16 +380,21 @@ private fun ConversationBody(
     val messages = conversation.messages
     val last = messages.lastOrNull()
     val lastLength = last?.parts?.sumOf { it.text.length } ?: 0
+    val showWorking = viewModel.statusText.isNotBlank() || viewModel.sending
+    val followLatest by remember {
+        derivedStateOf { !listState.canScrollBackward }
+    }
 
-    LaunchedEffect(messages.size, lastLength, viewModel.statusText) {
-        if (messages.isNotEmpty()) {
-            runCatching { listState.animateScrollToItem(messages.lastIndex) }
+    LaunchedEffect(messages.size, lastLength, viewModel.statusText, showWorking) {
+        if ((messages.isNotEmpty() || showWorking) && followLatest) {
+            runCatching { listState.animateScrollToItem(0) }
         }
     }
 
     Column(modifier = modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
+            reverseLayout = messages.isNotEmpty() || showWorking,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
@@ -400,8 +406,13 @@ private fun ConversationBody(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            if (messages.isEmpty()) {
-                item {
+            if (showWorking) {
+                item(key = "__working__") {
+                    WorkingIndicator(viewModel.statusText.ifBlank { "الوكيل يعمل..." })
+                }
+            }
+            if (messages.isEmpty() && !showWorking) {
+                item(key = "__empty__") {
                     EmptyChat(
                         onSuggestion = onSuggestion,
                         conversationId = conversation.id,
@@ -409,7 +420,7 @@ private fun ConversationBody(
                     )
                 }
             }
-            items(messages, key = { it.id }) { message ->
+            items(messages.asReversed(), key = { it.id }) { message ->
                 MessageItem(
                     message = message,
                     conversationId = conversation.id,
@@ -419,11 +430,6 @@ private fun ConversationBody(
                     onCopyLink = onCopyLink,
                     downloadingId = downloadingId
                 )
-            }
-            if (viewModel.statusText.isNotBlank() || viewModel.sending) {
-                item {
-                    WorkingIndicator(viewModel.statusText.ifBlank { "الوكيل يعمل..." })
-                }
             }
         }
 

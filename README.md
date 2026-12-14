@@ -6,7 +6,7 @@
 
 ## التحميل
 
-- **APK:** <https://github.com/hsabatanstadykray-coder/agent-live-android/releases/latest/download/AgentLive-1.0.4.apk>
+- **APK:** <https://github.com/hsabatanstadykray-coder/agent-live-android/releases/latest/download/AgentLive-1.0.5.apk>
 - **السورس:** <https://github.com/hsabatanstadykray-coder/agent-live-android>
 - **كل الإصدارات:** <https://github.com/hsabatanstadykray-coder/agent-live-android/releases>
 
@@ -17,6 +17,7 @@
 
 - **حساب تلقائي**: ينشئ كلمة مرور محلية ويحفظ الجلسة، مع إمكانية استعادة الحساب بكلمة المرور.
 - **بث حي**: نص الرد، التفكير، أدوات التنفيذ، الأوامر، stdout/stderr، والأخطاء لحظة وصولها.
+- **متابعة تلقائية**: المحادثة تبقى مثبتة على أحدث سطر أثناء تدفق الأكواد والردود الطويلة.
 - **محادثات محفوظة**: سجل محلي لكل محادثة، مع معاينة وآخر وقت، وحذف مستقل.
 - **استيراد محادثة**: ألصق `conversation_id` لعرض رسائله وملفاته داخل التطبيق.
 - **مرفقات**: اختيار عدة ملفات، رفعها عبر روابط artifacts، ثم إرسالها مع النص.
